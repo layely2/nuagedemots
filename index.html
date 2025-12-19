@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Nuage de mots — IP + Méthode</title>
+  <style>
+    :root{
+      --bg:#0b1220; --card:#121b2e; --text:#e9eefc; --muted:#a9b4d0;
+      --accent:#64ffda; --border:rgba(255,255,255,.10); --border2:rgba(255,255,255,.18);
+      --danger:#ff5c7c;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+      background: radial-gradient(1200px 600px at 10% 0%, rgba(100,255,218,.10), transparent 55%),
+                  radial-gradient(1200px 600px at 90% 20%, rgba(120,160,255,.10), transparent 55%),
+                  var(--bg);
+      color:var(--text);
+      padding:22px;
+    }
+    header{
+      display:flex; justify-content:space-between; align-items:flex-start; gap:16px;
+      padding:14px 0 18px; border-bottom:1px solid var(--border);
+      max-width:1100px; margin:0 auto;
+    }
+    h1{margin:0;font-size:22px}
+    p{margin:6px 0 0;color:var(--muted);font-size:14px;line-height:1.35}
+    .wrap{max-width:1100px; margin:18px auto 0; display:grid; gap:14px}
+    .card{
+      background:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03));
+      border:1px solid var(--border);
+      border-radius:16px;
+      padding:16px;
+    }
+    .row{display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+    input, button{
+      padding:10px 12px;
+      border-radius:10px;
+      border:1px solid var(--border);
+      background:rgba(10,16,30,.55);
+      color:var(--text);
+      outline:none;
+    }
+    input{min-width:320px}
+    input:focus{border-color:rgba(100,255,218,.45)}
+    button{cursor:pointer;background:rgba(255,255,255,.06)}
+    button:hover{border-color:var(--border2)}
+    button.danger{border-color:rgba(255,92,124,.45)}
+    button.danger:hover{border-color:rgba(255,92,124,.85)}
+    .muted{color:var(--muted);font-size:13px}
+    code{background:rgba(0,0,0,.25);padding:2px 6px;border-radius:8px;border:1px solid var(--border)}
+    .cloud{
+      min-height:260px;
+      border-radius:14px;
+      border:1px dashed rgba(255,255,255,.18);
+      padding:14px;
+      display:flex;
+      flex-wrap:wrap;
+      gap:10px;
+      align-content:flex-start;
+    }
+    .word{
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      padding:6px 10px;
+      border-radius:999px;
+      border:1px solid rgba(255,255,255,.10);
+      background:rgba(255,255,255,.04);
+      user-select:none;
+      line-height:1;
+    }
+    .word .count{color:var(--accent);font-size:12px;opacity:.9}
+    .word:hover{border-color:rgba(100,255,218,.35)}
+    .top-actions{display:flex; gap:10px; flex-wrap:wrap}
+    .pill{
+      display:inline-flex; gap:8px; align-items:center;
+      padding:6px 10px;
+      border-radius:999px;
+      border:1px solid rgba(255,255,255,.12);
+      background:rgba(255,255,255,.04);
+      font-size:12px; color:var(--muted);
+    }
+    .dot{width:8px;height:8px;border-radius:99px;background:var(--accent);display:inline-block}
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Nuage de mots L3RT</h1>
+      <p>
+        Ajoute des mots via l’URL <code>?message=hello world</code> ou via le champ ci-dessous.
+        Nginx expose l’IP + la méthode via <code>/whoami</code>, puis on les affiche à côté de chaque mot.
+      </p>
+    </div>
+    <div class="top-actions">
+      <span class="pill"><span class="dot"></span><span id="me">IP: … | Method: …</span></span>
+      <button id="refresh">Rafraîchir</button>
+      <button id="reset" class="danger">Reset</button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <section class="card">
+      <h2 style="margin:0 0 10px;font-size:16px">Envoyer un message (local)</h2>
+      <div class="row">
+        <input id="msg" placeholder="ex: hello dakar hello" />
+        <button id="send">Ajouter</button>
+        <span class="muted" id="status"></span>
+      </div>
+      <p class="muted" style="margin:10px 0 0">
+        ⚙️ Prérequis Nginx : endpoint <code>/whoami</code> qui renvoie
+        <code>{"ip":"...","method":"GET"}</code>.
+      </p>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0;font-size:16px">Nuage</h2>
+        <div class="muted" id="stats"></div>
+      </div>
+      <div id="cloud" class="cloud"></div>
+    </section>
+  </div>
+
+<script>
+  // Stockage local (par navigateur)
+  const KEY = "wc_words_v2";
+
+  const cloudEl  = document.getElementById("cloud");
+  const statsEl  = document.getElementById("stats");
+  const statusEl = document.getElementById("status");
+  const meEl     = document.getElementById("me");
+
+  const inputMsg = document.getElementById("msg");
+  const btnSend  = document.getElementById("send");
+  const btnReset = document.getElementById("reset");
+  const btnRef   = document.getElementById("refresh");
+
+  function loadStore(){
+    try { return JSON.parse(localStorage.getItem(KEY) || "{}"); }
+    catch { return {}; }
+  }
+  function saveStore(store){ localStorage.setItem(KEY, JSON.stringify(store)); }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#039;");
+  }
+
+  // Récupère IP + méthode depuis Nginx
+  async function whoami() {
+    const r = await fetch("/whoami", { cache: "no-store" });
+    if (!r.ok) throw new Error("whoami failed");
+    return await r.json(); // {ip, method}
+  }
+
+  // Ajoute un message (split en tokens) avec meta ip/method
+  function addMessageToStore(message, meta) {
+    const store = loadStore();
+    const tokens = String(message || "").trim().split(/\s+/).filter(Boolean);
+
+    for (const raw of tokens) {
+      const key = raw.toLowerCase();
+      const item = store[key] || {
+        word: raw,
+        count: 0,
+        meta: { ip: "N/A", method: "N/A" }
+      };
+
+      item.count += 1;
+      item.word = raw;       // forme affichable
+      item.meta = meta;      // dernière IP/méthode associée à ce mot
+
+      store[key] = item;
+    }
+
+    saveStore(store);
+  }
+
+  function fontSize(count, minC, maxC){
+    const minS = 12, maxS = 44;
+    if (maxC === minC) return 22;
+    return Math.round(minS + (count - minC) * (maxS - minS) / (maxC - minC));
+  }
+
+  function render(){
+    const store = loadStore();
+    const list = Object.values(store).sort((a,b) => b.count - a.count);
+
+    cloudEl.innerHTML = "";
+
+    if (list.length === 0) {
+      cloudEl.innerHTML = `<div class="muted">Aucun mot.</div>`;
+      statsEl.textContent = "0 mot";
+      return;
+    }
+
+    const counts = list.map(x => x.count);
+    const minC = Math.min(...counts);
+    const maxC = Math.max(...counts);
+    statsEl.textContent = `${list.length} mots distincts — max occurrence: ${maxC}`;
+
+    for (const item of list) {
+      const el = document.createElement("div");
+      el.className = "word";
+      el.style.fontSize = fontSize(item.count, minC, maxC) + "px";
+      const label = `${item.word} (${item.meta.ip} | ${item.meta.method})`;
+
+      el.title = `Dernier: ${item.meta.ip} | ${item.meta.method}\nOccurrences: ${item.count}`;
+      el.innerHTML = `<span>${escapeHtml(label)}</span><span class="count">×${item.count}</span>`;
+      cloudEl.appendChild(el);
+    }
+  }
+
+  async function refreshMe() {
+    try {
+      const me = await whoami();
+      meEl.textContent = `IP: ${me.ip} | Method: ${me.method}`;
+      return me;
+    } catch (e) {
+      meEl.textContent = "IP: (endpoint /whoami manquant) | Method: ?";
+      return { ip: "N/A", method: "N/A" };
+    }
+  }
+
+  async function ingestFromQueryParamIfAny() {
+    const url = new URL(window.location.href);
+    const msg = url.searchParams.get("message");
+    if (!msg) return;
+
+    const me = await refreshMe();
+    addMessageToStore(msg, { ip: me.ip, method: "GET" }); // ici, méthode d’ingestion via URL = GET
+
+    // Nettoyer l'URL (optionnel)
+    url.searchParams.delete("message");
+    history.replaceState({}, "", url.toString());
+  }
+
+  async function sendFromUi() {
+    const msg = inputMsg.value.trim();
+    if (!msg) { statusEl.textContent = "⚠️ Mets un message."; return; }
+
+    statusEl.textContent = "Enregistrement...";
+    const me = await refreshMe();
+
+    // Ici c'est une action UI locale, mais on tag quand même la méthode courante renvoyée par /whoami
+    // (souvent GET). Tu peux forcer "POST(ui)" si tu préfères.
+    addMessageToStore(msg, { ip: me.ip, method: me.method || "GET" });
+
+    inputMsg.value = "";
+    statusEl.textContent = "✅ Ajouté.";
+    render();
+  }
+
+  btnSend.addEventListener("click", () => sendFromUi().catch(() => {
+    statusEl.textContent = "❌ Erreur.";
+  }));
+
+  btnReset.addEventListener("click", () => {
+    localStorage.removeItem(KEY);
+    statusEl.textContent = "Reset OK.";
+    render();
+  });
+
+  btnRef.addEventListener("click", async () => {
+    await refreshMe();
+    render();
+  });
+
+  // Init
+  (async function init(){
+    await refreshMe();
+    await ingestFromQueryParamIfAny();
+    render();
+  })();
+</script>
+</body>
+</html>
+
